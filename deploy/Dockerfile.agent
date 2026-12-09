@@ -1,0 +1,21 @@
+FROM python:3.12-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 OTEL_SDK_DISABLED=true
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends libportaudio2 ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY agents/livekit-agents /app/agents/livekit-agents
+COPY agents/livekit-plugins/livekit-plugins-silero /app/agents/livekit-plugins/livekit-plugins-silero
+COPY agents/livekit-plugins/livekit-plugins-openai /app/agents/livekit-plugins/livekit-plugins-openai
+COPY agents/livekit-plugins/livekit-plugins-google /app/agents/livekit-plugins/livekit-plugins-google
+COPY agents/livekit-plugins/livekit-plugins-deepgram /app/agents/livekit-plugins/livekit-plugins-deepgram
+COPY agents/livekit-plugins/livekit-plugins-elevenlabs /app/agents/livekit-plugins/livekit-plugins-elevenlabs
+RUN pip install --no-cache-dir ./agents/livekit-agents \
+    ./agents/livekit-plugins/livekit-plugins-silero \
+    ./agents/livekit-plugins/livekit-plugins-openai \
+    ./agents/livekit-plugins/livekit-plugins-google \
+    ./agents/livekit-plugins/livekit-plugins-deepgram \
+    ./agents/livekit-plugins/livekit-plugins-elevenlabs
+COPY --chmod=644 deploy/starter_agent.py /app/starter_agent.py
+RUN useradd --create-home agent
+USER agent
+CMD ["python", "starter_agent.py", "start"]

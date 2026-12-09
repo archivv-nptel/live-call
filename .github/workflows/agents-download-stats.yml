@@ -1,0 +1,43 @@
+name: agents / Weekly Python Download Stats
+'on':
+  schedule:
+  - cron: 0 14 * * 1
+  workflow_dispatch: null
+permissions:
+  contents: read
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      with:
+        python-version: '3.12'
+    - name: Generate report
+      run: python .github/download_stats.py > stats.txt
+    - name: Post to Slack
+      env:
+        SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+        CHANNEL: ${{ vars.DOWNLOAD_STATS_SLACK_CHANNEL }}
+      run: "python3 << 'PYEOF'\nimport json, os, urllib.request\nfrom datetime import datetime\n\ntoken = os.environ[\"SLACK_BOT_TOKEN\"\
+        ]\nchannel = os.environ[\"CHANNEL\"]\ntoday = datetime.now().strftime(\"%Y-%m-%d\")\n\ndef slack_api(method, payload):\n\
+        \    req = urllib.request.Request(\n        f\"https://slack.com/api/{method}\",\n        data=json.dumps(payload).encode()\
+        \ if isinstance(payload, dict) else payload,\n        headers={\"Authorization\": f\"Bearer {token}\", \"Content-Type\"\
+        : \"application/json\"}\n        if isinstance(payload, dict) else {\"Authorization\": f\"Bearer {token}\"},\n   \
+        \ )\n    return json.loads(urllib.request.urlopen(req).read())\n\n# 1. Post summary message\nresp = slack_api(\"chat.postMessage\"\
+        , {\n    \"channel\": channel,\n    \"text\": f\":python: *Weekly Python PyPI Download Stats* \u2014 {today}\",\n\
+        })\nassert resp[\"ok\"], f\"chat.postMessage failed: {resp.get('error')}\"\nthread_ts = resp[\"ts\"]\n\n# 2. Get upload\
+        \ URL\nfile_size = os.path.getsize(\"stats.txt\")\nform_data = f\"filename=pypi-stats-{today}.txt&length={file_size}\"\
+        .encode()\nreq = urllib.request.Request(\n    \"https://slack.com/api/files.getUploadURLExternal\",\n    data=form_data,\n\
+        \    headers={\n        \"Authorization\": f\"Bearer {token}\",\n        \"Content-Type\": \"application/x-www-form-urlencoded\"\
+        ,\n    },\n)\nresp = json.loads(urllib.request.urlopen(req).read())\nassert resp[\"ok\"], f\"getUploadURLExternal\
+        \ failed: {resp.get('error')}\"\nupload_url = resp[\"upload_url\"]\nfile_id = resp[\"file_id\"]\n\n# 3. Upload file\
+        \ content\nimport subprocess\nsubprocess.run([\"curl\", \"-s\", \"-X\", \"POST\", upload_url, \"-F\", \"file=@stats.txt\"\
+        ], check=True)\n\n# 4. Complete upload in thread\nresp = slack_api(\"files.completeUploadExternal\", {\n    \"files\"\
+        : [{\"id\": file_id, \"title\": f\"pypi-stats-{today}.txt\"}],\n    \"channel_id\": channel,\n    \"thread_ts\": thread_ts,\n\
+        \    \"initial_comment\": \"Full report\",\n})\nassert resp[\"ok\"], f\"completeUploadExternal failed: {resp.get('error')}\"\
+        \nprint(\"Posted to Slack successfully\")\nPYEOF\n"
+    if: github.repository == 'livekit/agents' && (true)
+    defaults:
+      run:
+        working-directory: agents

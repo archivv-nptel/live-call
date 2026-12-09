@@ -1,0 +1,35 @@
+name: agents / Release gate
+'on':
+  pull_request:
+    types:
+    - opened
+    - synchronize
+    - reopened
+  pull_request_review:
+    types:
+    - submitted
+    - dismissed
+permissions:
+  pull-requests: read
+jobs:
+  release-gate:
+    name: Release gate
+    runs-on: ubuntu-latest
+    steps:
+    - name: Check release PR requirements
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPO: ${{ github.repository }}
+      run: "if [[ \"$HEAD_REF\" != release/v* ]]; then\n  echo \"Not a release PR, skipping\"\n  exit 0\nfi\n\nif [ \"$PR_AUTHOR\"\
+        \ != \"github-actions[bot]\" ]; then\n  echo \"::error::Release PRs must be created by the publish workflow, not by\
+        \ '$PR_AUTHOR'\"\n  exit 1\nfi\n\napprovals=$(gh api \"repos/$REPO/pulls/$PR_NUMBER/reviews\" \\\n  --jq '[group_by(.user.login)[]\
+        \ | sort_by(.submitted_at) | last | select(.state == \"APPROVED\") | .user.login] | length')\necho \"Approvals: $approvals\"\
+        \nif [ \"$approvals\" -lt 2 ]; then\n  echo \"::error::Release PRs require at least 2 approvals (got $approvals)\"\
+        \n  exit 1\nfi\n"
+    if: github.repository == 'livekit/agents' && (true)
+    defaults:
+      run:
+        working-directory: agents

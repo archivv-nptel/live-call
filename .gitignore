@@ -1,0 +1,32 @@
+# Python and uv
+**/.venv/
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.ruff_cache/
+**/.mypy_cache/
+**/*.egg-info/
+**/dist/
+**/build/lib/
+**/.coverage*
+**/htmlcov/
+# Go
+**/vendor/
+/sip/livekit-sip
+/livekit-sip
+**/coverage*.out
+**/*.test
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+**/google.json
+*.pem
+*.key
+# Downloaded models and caches. Bundled upstream LFS assets are explicitly retained.
+**/.cache/
+**/huggingface/
+**/models/
+**/*.onnx
+!agents/livekit-plugins/livekit-plugins-silero/livekit/plugins/silero/resources/silero_vad.onnx
+**/.DS_Store

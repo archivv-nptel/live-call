@@ -1,0 +1,49 @@
+name: Standalone verification
+'on':
+  push:
+    branches:
+    - main
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        lfs: true
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - uses: astral-sh/setup-uv@v6
+    - run: uv pip install --system pyyaml
+    - run: python deploy/verify_tree.py
+    - run: 'git lfs fsck
+
+        docker compose -f docker-compose.local.yml config --quiet
+
+        python -m py_compile deploy/starter_agent.py'
+    - run: uv pip install --system -e ./livekit-agents pytest pytest-asyncio pytest-asyncio-concurrent
+      working-directory: agents
+    - run: 'python -c "import livekit.agents; print(livekit.agents.__file__)"
+
+        python -m pytest --unit -q tests/test_aio.py tests/test_audio_byte_stream.py tests/test_api_connect_options.py tests/test_chat_ctx.py'
+      working-directory: agents
+    - uses: actions/setup-go@v5
+      with:
+        go-version-file: sip/go.mod
+        cache-dependency-path: sip/go.sum
+    - run: sudo apt-get update && sudo apt-get install -y pkg-config libopus-dev libopusfile-dev libsoxr-dev
+    - name: Verify Go modules
+      run: go mod verify
+      working-directory: sip
+    - name: Run Go vet
+      run: go vet ./...
+      working-directory: sip
+    - name: Run SIP unit tests
+      run: go test -p 1 ./pkg/...
+      working-directory: sip
+    - name: Build SIP binary
+      run: go build -o "$RUNNER_TEMP/livekit-sip" ./cmd/livekit-sip
+      working-directory: sip

@@ -1,0 +1,59 @@
+name: agents / CI
+'on':
+  push:
+    branches:
+    - main
+  workflow_dispatch: {}
+jobs:
+  ruff:
+    if: github.repository == 'archivv-nptel/live-call'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agents
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        lfs: true
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - uses: astral-sh/setup-uv@v6
+    - run: uv pip install --system ruff==0.15.22
+    - run: ruff check .
+    - run: ruff format --check .
+  type-check:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version:
+        - '3.10'
+        - '3.13'
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+    - name: Install uv
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4
+      with:
+        enable-cache: true
+        cache-dependency-glob: agents/uv.lock
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      with:
+        python-version: ${{ matrix.python-version }}
+    - name: Install the project
+      run: uv sync --all-extras --dev
+    - name: Cache mypy
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: agents/.mypy_cache
+        key: mypy-${{ matrix.python-version }}-${{ hashFiles('uv.lock') }}-${{ github.run_id }}
+        restore-keys: 'mypy-${{ matrix.python-version }}-${{ hashFiles(''uv.lock'') }}-
+
+          mypy-${{ matrix.python-version }}-
+
+          '
+    - name: Check Types
+      run: uv run python scripts/check_types.py
+    if: github.repository == 'livekit/agents' && (true)
+    defaults:
+      run:
+        working-directory: agents

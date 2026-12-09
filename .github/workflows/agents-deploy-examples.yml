@@ -1,0 +1,73 @@
+name: agents / Deploy Examples
+'on':
+  workflow_dispatch: null
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit/branch/tag to deploy. Defaults to the triggering ref.
+        type: string
+        required: false
+permissions:
+  contents: read
+jobs:
+  deploy:
+    name: Deploy ${{ matrix.example }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        example:
+        - healthcare
+        - survey
+        - frontdesk
+        - drive_thru
+        - inference
+        - avatar
+        - hotel_receptionist
+        - expressive_agent
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      with:
+        ref: ${{ inputs.ref || github.ref }}
+        lfs: true
+    - name: Install LiveKit CLI
+      run: 'curl -sSL https://get.livekit.io/cli | bash
+
+        lk --version
+
+        '
+    - name: Add LiveKit Cloud project
+      env:
+        LIVEKIT_URL: ${{ secrets.LIVEKIT_EXAMPLES_URL }}
+        LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_EXAMPLES_API_KEY }}
+        LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_EXAMPLES_API_SECRET }}
+      run: "lk project add examples \\\n  --url \"$LIVEKIT_URL\" \\\n  --api-key \"$LIVEKIT_API_KEY\" \\\n  --api-secret \"\
+        $LIVEKIT_API_SECRET\" \\\n  --default\n"
+    - name: Regenerate livekit.toml from playground.yaml
+      run: "python3 -m pip install --quiet pyyaml\npython3 <<'PY'\nimport yaml\nfrom pathlib import Path\ndata = yaml.safe_load(Path(\"\
+        examples/playground.yaml\").read_text())\nsubdomain = data[\"project\"][\"subdomain\"]\nslug = \"${{ matrix.example\
+        \ }}\"\nentry = data[\"examples\"][slug]\ntoml = (\n    \"[project]\\n\"\n    f'  subdomain = \"{subdomain}\"\\n'\n\
+        \    \"\\n\"\n    \"[agent]\\n\"\n    f'  id = \"{entry[\"agent_id\"]}\"\\n'\n)\nPath(f\"examples/{slug}/livekit.toml\"\
+        ).write_text(toml)\nprint(f\"wrote examples/{slug}/livekit.toml\")\nPY\n"
+    - name: Pin in-repo dependencies to the deployed ref
+      env:
+        DEPLOY_REF: ${{ inputs.ref || github.sha }}
+      run: "python3 .github/pin_example_to_ref.py \\\n  \"examples/${{ matrix.example }}\" --ref \"$DEPLOY_REF\"\n"
+    - name: Build secrets file
+      working-directory: agents/examples/${{ matrix.example }}
+      env:
+        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        LEMONSLICE_API_KEY: ${{ secrets.LEMONSLICE_API_KEY }}
+      run: ": > .env.deploy\n# Register the agent under a deterministic name so the playground\n# can dispatch to it explicitly.\
+        \ Matches the slug in playground.yaml.\necho \"LIVEKIT_AGENT_NAME=${{ matrix.example }}\" >> .env.deploy\ncase \"\
+        ${{ matrix.example }}\" in\n  healthcare)\n    keys=\"OPENAI_API_KEY\"\n    ;;\n  avatar)\n    keys=\"LEMONSLICE_API_KEY\"\
+        \n    ;;\n  *)\n    keys=\"\"\n    ;;\nesac\nfor k in $keys; do\n  val=\"${!k}\"\n  if [ -n \"$val\" ]; then\n   \
+        \ echo \"${k}=${val}\" >> .env.deploy\n  fi\ndone\n"
+    - name: Deploy ${{ matrix.example }}
+      working-directory: agents/examples/${{ matrix.example }}
+      run: "args=()\nif [ -s .env.deploy ]; then\n  args+=(--secrets-file .env.deploy)\nfi\nlk agent deploy \"${args[@]}\"\
+        \ .\n"
+    if: github.repository == 'livekit/agents' && (true)
+    defaults:
+      run:
+        working-directory: agents

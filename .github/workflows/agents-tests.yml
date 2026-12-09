@@ -1,0 +1,173 @@
+name: agents / tests
+'on':
+  push:
+    branches:
+    - main
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  actions: write
+jobs:
+  blockguard-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+        - ubuntu-latest
+        - macos-latest
+        - windows-latest
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      with:
+        python-version: '3.12'
+    - name: Build and install blockguard
+      run: pip install livekit-plugins/livekit-blockguard/
+    - name: Install pytest
+      run: pip install pytest
+    - name: Run blockguard tests
+      working-directory: agents/livekit-plugins/livekit-blockguard
+      run: python -m pytest test_blockguard.py -v
+    if: github.repository == 'livekit/agents' && (true)
+    defaults:
+      run:
+        working-directory: agents
+  unit-tests:
+    if: github.repository == 'archivv-nptel/live-call'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agents
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        lfs: true
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - uses: astral-sh/setup-uv@v6
+    - run: uv pip install --system -e ./livekit-agents pytest pytest-asyncio pytest-asyncio-concurrent
+    - run: python -m pytest --unit -q tests/test_aio.py tests/test_audio_byte_stream.py tests/test_api_connect_options.py
+        tests/test_chat_ctx.py
+  evaluation:
+    if: github.repository == 'livekit/agents' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+      == false)
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+    - name: Install uv
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4
+      with:
+        enable-cache: true
+        cache-dependency-glob: agents/uv.lock
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      with:
+        python-version: '3.12'
+    - name: Install the project
+      run: uv sync --all-extras --dev
+    - name: Run evals
+      env:
+        LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+        LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+      run: uv run pytest --evals
+    defaults:
+      run:
+        working-directory: agents
+  tests:
+    if: github.repository == 'livekit/agents' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+      == false)
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin:
+        - cartesia
+        - deepgram
+        - elevenlabs
+        - groq
+        - openai
+        - inworld
+    runs-on: ubuntu-latest
+    name: livekit-plugins-${{ matrix.plugin }}
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+    - name: Setup Google credentials
+      if: matrix.plugin == 'google'
+      shell: bash
+      run: 'printf ''%s'' ''${{ secrets.GOOGLE_CREDENTIALS_JSON }}'' > tests/google.json
+
+        '
+    - name: Run tests
+      shell: bash
+      env:
+        PLUGIN: ${{ matrix.plugin }}
+        LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+        LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+        LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+        DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
+        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+        ELEVEN_API_KEY: ${{ secrets.ELEVEN_API_KEY }}
+        CARTESIA_API_KEY: ${{ secrets.CARTESIA_API_KEY }}
+        AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
+        AZURE_SPEECH_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
+        GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
+        ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        ASSEMBLYAI_API_KEY: ${{ secrets.ASSEMBLYAI_API_KEY }}
+        FAL_KEY: ${{ secrets.FAL_KEY }}
+        PLAYHT_API_KEY: ${{ secrets.PLAYHT_API_KEY }}
+        GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+        PLAYHT_USER_ID: ${{ secrets.PLAYHT_USER_ID }}
+        RIME_API_KEY: ${{ secrets.RIME_API_KEY }}
+        SPEECHMATICS_API_KEY: ${{ secrets.SPEECHMATICS_API_KEY }}
+        GOOGLE_APPLICATION_CREDENTIALS: tests/google.json
+        AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        NEUPHONIC_API_KEY: ${{ secrets.NEUPHONIC_API_KEY }}
+        RESEMBLE_API_KEY: ${{ secrets.RESEMBLE_API_KEY }}
+        SPEECHIFY_API_KEY: ${{ secrets.SPEECHIFY_API_KEY }}
+        HUME_API_KEY: ${{ secrets.HUME_API_KEY }}
+        SPITCH_API_KEY: ${{ secrets.SPITCH_API_KEY }}
+        LMNT_API_KEY: ${{ secrets.LMNT_API_KEY }}
+        INWORLD_API_KEY: ${{ secrets.INWORLD_API_KEY }}
+        SONIOX_API_KEY: ${{ secrets.SONIOX_API_KEY }}
+      working-directory: agents/tests
+      run: make test
+    - name: Upload LiveKit dump
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: lk-dump-${{ matrix.plugin }}
+        path: agents/lk_dump/**
+        if-no-files-found: ignore
+        retention-days: 1
+    defaults:
+      run:
+        working-directory: agents
+  aggregate-dumps:
+    if: github.repository == 'livekit/agents' && (always())
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+    - name: download all dump shards
+      uses: actions/download-artifact@v4
+      with:
+        pattern: lk-dump-*
+        path: agents/all_lk_dump
+        merge-multiple: true
+    - name: create tarball
+      id: tar
+      run: "if [ -d \"all_lk_dump\" ] && [ \"$(ls -A all_lk_dump)\" ]; then\n  tar -czf lk-dump-all.tar.gz -C all_lk_dump\
+        \ .\n  echo \"created=true\" >> \"$GITHUB_OUTPUT\"\nelse\n  echo \"No dump shards found, skipping tarball creation.\"\
+        \n  echo \"created=false\" >> \"$GITHUB_OUTPUT\"\nfi\n"
+    - name: upload merged dump
+      if: steps.tar.outputs.created == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: lk-dump-all
+        path: agents/lk-dump-all.tar.gz
+        retention-days: 5
+    defaults:
+      run:
+        working-directory: agents

@@ -1,0 +1,68 @@
+name: live-call
+services:
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --save, "", --appendonly, "no"]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+  livekit:
+    image: livekit/livekit-server:latest
+    command: [--config, /etc/livekit.yaml]
+    volumes:
+      - ./deploy/livekit.yaml:/etc/livekit.yaml:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "7880:7880/tcp"
+      - "7881:7881/tcp"
+      - "50000-50100:50000-50100/udp"
+    restart: unless-stopped
+  sip:
+    image: live-call-sip:local
+    build:
+      context: ./sip
+      dockerfile: build/sip/Dockerfile
+    volumes:
+      - ./deploy/sip-config.yaml:/sip/config.yaml:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+    ports:
+      - "5060:5060/udp"
+      - "5060:5060/tcp"
+      - "10000-10100:10000-10100/udp"
+    restart: unless-stopped
+  agent:
+    image: live-call-agent:local
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.agent
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      LIVEKIT_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
+      OTEL_SDK_DISABLED: "true"
+      NO_PROXY: ${NO_PROXY:-},livekit,redis,sip,localhost,127.0.0.1,host.docker.internal
+      no_proxy: ${no_proxy:-},livekit,redis,sip,localhost,127.0.0.1,host.docker.internal
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      livekit:
+        condition: service_started
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8091/')"]
+      interval: 10s
+      timeout: 5s
+      start_period: 40s
+      retries: 12
+    restart: unless-stopped

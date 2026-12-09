@@ -1,0 +1,13 @@
+api_key: devkey
+api_secret: secret
+ws_url: ws://livekit:7880
+redis:
+  address: redis:6379
+sip_port: 5060
+rtp_port: 10000-10100
+use_external_ip: false
+health_port: 8090
+# Optional internal metrics endpoint. No host mapping or external collector.
+prometheus_port: 9090
+logging:
+  level: info

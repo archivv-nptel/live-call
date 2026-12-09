@@ -1,0 +1,52 @@
+name: agents / data-capture-sim
+'on':
+  push:
+    branches:
+    - main
+    paths:
+    - livekit-agents/livekit/agents/beta/workflows/**
+    - examples/data_capture_sim/**
+    - .github/workflows/data-capture-sim.yml
+  pull_request:
+    branches:
+    - main
+    paths:
+    - livekit-agents/livekit/agents/beta/workflows/**
+    - examples/data_capture_sim/**
+    - .github/workflows/data-capture-sim.yml
+  workflow_dispatch: null
+permissions:
+  contents: read
+jobs:
+  simulate:
+    if: github.repository == 'livekit/agents' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+      == false)
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+    - name: Install uv
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4
+      with:
+        enable-cache: true
+        cache-dependency-glob: agents/uv.lock
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      with:
+        python-version: '3.12'
+    - name: Install the project
+      run: uv sync --all-extras --dev
+    - name: Install LiveKit CLI
+      run: 'curl -sSL https://get.livekit.io/cli | bash
+
+        lk --version
+
+        '
+    - name: Run simulation
+      shell: bash
+      env:
+        LIVEKIT_URL: ${{ secrets.LIVEKIT_URL }}
+        LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+        LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+      run: "uv run lk agent simulate text examples/data_capture_sim/agent.py \\\n  --scenarios examples/data_capture_sim/scenarios.yaml\n"
+    defaults:
+      run:
+        working-directory: agents

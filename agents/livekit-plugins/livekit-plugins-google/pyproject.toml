@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "livekit-plugins-google"
+dynamic = ["version"]
+description = "Agent Framework plugin for services from Google Cloud"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [{ name = "LiveKit" }]
+keywords = ["voice", "ai", "realtime", "audio", "video", "livekit", "google", "gemini"]
+classifiers = [
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Topic :: Multimedia :: Sound/Audio",
+    "Topic :: Multimedia :: Video",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3 :: Only",
+]
+dependencies = [
+    "google-auth >= 2, < 3",
+    # 2.36 is the floor for cloud_speech_v2.CustomPromptConfig /
+    # RecognitionFeatures.custom_prompt_config, used by STT's custom_prompt_config option.
+    "google-cloud-speech >= 2.36, < 3",
+    "google-cloud-texttospeech >= 2.32, < 3",
+    # 2.13 is the floor for the Live transcription surface this package uses:
+    # LiveServerContent.interim_input_transcription landed in 2.9 and
+    # AudioTranscriptionConfig.custom_vocabulary in 2.13. 2.33 is the floor for
+    # LiveClientContextUpdate / AsyncSession.send_context_update. 3.2 is the floor for
+    # client.aio.decisions, used by DecisionModel.
+    "google-genai >= 3.2.0; python_version >= '3.10'",
+    "livekit-agents>=1.9.1",
+    # Vertex AI uses an httpx2 client (OpenAI SDK 3), as google-genai 3 does.
+    "httpx2>=2.12,<3",
+    # GeminiTranslationModel tells a refused Live handshake (websockets InvalidStatus) from a
+    # dropped one; same range as google-genai's.
+    "websockets>=13.0.0,<18",
+]
+
+[project.urls]
+Documentation = "https://docs.livekit.io"
+Website = "https://livekit.io/"
+Source = "https://github.com/archivv-nptel/live-call"
+
+[tool.hatch.version]
+path = "livekit/plugins/google/version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["livekit"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/livekit"]
+
+[tool.uv]
+exclude-newer = "7 days"
+exclude-newer-package = { livekit-agents = "0 days" }

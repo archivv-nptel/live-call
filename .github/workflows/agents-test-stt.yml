@@ -1,0 +1,162 @@
+name: agents / Test STT
+'on':
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch or revision to test
+        required: false
+        type: string
+        default: main
+      pr_number:
+        description: PR number to post results to (optional)
+        required: false
+        type: string
+        default: ''
+  pull_request:
+    paths:
+    - tests/test_stt.py
+    - .github/workflows/test-stt.yml
+  issue_comment:
+    types:
+    - created
+jobs:
+  slash-command-dispatch:
+    if: github.repository == 'livekit/agents' && (github.event_name == 'issue_comment' && github.event.issue.pull_request)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: write
+    steps:
+    - name: Get PR details and check authorization
+      id: pr-info
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+      with:
+        script: "const comment = context.payload.comment.body.trim();\nconst isCommand = /^\\/test-stt(\\s|$)/.test(comment);\n\
+          \nif (!isCommand) {\n  core.setOutput('is_command', 'false');\n  return;\n}\n\n// Get PR details\nconst prResponse\
+          \ = await github.rest.pulls.get({\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n  pull_number: context.payload.issue.number,\n\
+          });\n\nconst pr = prResponse.data;\nconst commenter = context.payload.comment.user.login;\n\n// Check if commenter\
+          \ is an organization member (not just a collaborator)\nlet isAuthorized = false;\n\ntry {\n  // First check if the\
+          \ repo owner is an organization\n  const orgResponse = await github.rest.orgs.get({\n    org: context.repo.owner,\n\
+          \  });\n\n  // If it's an organization, check if user is a member\n  if (orgResponse.data) {\n    try {\n      await\
+          \ github.rest.orgs.checkMembershipForUser({\n        org: context.repo.owner,\n        username: commenter,\n  \
+          \    });\n      isAuthorized = true;\n      console.log(`${commenter} is an organization member`);\n    } catch\
+          \ (memberError) {\n      // User is not an organization member\n      isAuthorized = false;\n      console.log(`${commenter}\
+          \ is not an organization member`);\n    }\n  }\n} catch (orgError) {\n  // Repo owner is not an organization (it's\
+          \ a user account)\n  // In this case, check if commenter is the repo owner\n  if (commenter === context.repo.owner)\
+          \ {\n    isAuthorized = true;\n    console.log(`${commenter} is the repository owner`);\n  } else {\n    isAuthorized\
+          \ = false;\n    console.log(`${commenter} is not authorized (repo is user-owned, not org-owned)`);\n  }\n}\n\nif\
+          \ (!isAuthorized) {\n  console.log(`Slash command rejected: ${commenter} is not an organization member`);\n  await\
+          \ github.rest.reactions.createForIssueComment({\n    owner: context.repo.owner,\n    repo: context.repo.repo,\n\
+          \    comment_id: context.payload.comment.id,\n    content: '-1'\n  });\n  await github.rest.issues.createComment({\n\
+          \    owner: context.repo.owner,\n    repo: context.repo.repo,\n    issue_number: context.payload.issue.number,\n\
+          \    body: '\u274C `/test-stt` command is only available for organization members.'\n  });\n  core.setOutput('is_command',\
+          \ 'false');\n  return;\n}\n\ncore.setOutput('is_command', 'true');\ncore.setOutput('pr_number', pr.number.toString());\n\
+          core.setOutput('branch', pr.head.ref);\n\nconsole.log(`Slash command /test-stt detected for PR #${pr.number} by\
+          \ ${commenter}`);\n"
+    - name: Trigger workflow
+      if: steps.pr-info.outputs.is_command == 'true'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+      with:
+        script: "await github.rest.actions.createWorkflowDispatch({\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n\
+          \  workflow_id: 'test-stt.yml',\n  ref: 'main',\n  inputs: {\n    pr_number: '${{ steps.pr-info.outputs.pr_number\
+          \ }}',\n    branch: 'refs/pull/${{ steps.pr-info.outputs.pr_number }}/head'\n  }\n});\n\nconsole.log('Workflow triggered\
+          \ successfully');\n\n// Add reaction to comment\nawait github.rest.reactions.createForIssueComment({\n  owner: context.repo.owner,\n\
+          \  repo: context.repo.repo,\n  comment_id: context.payload.comment.id,\n  content: 'rocket'\n});\n"
+    defaults:
+      run:
+        working-directory: agents
+  test-stt:
+    if: github.repository == 'livekit/agents' && (github.event_name != 'issue_comment')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      with:
+        ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.branch != '' && github.event.inputs.branch
+          || github.ref }}
+        fetch-depth: 0
+        lfs: true
+    - name: Install uv
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4
+      with:
+        version: latest
+    - name: Set up Python
+      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      with:
+        python-version: '3.12'
+    - name: Install dependencies
+      run: 'uv sync --all-extras --dev
+
+        '
+    - name: Setup Google credentials
+      shell: bash
+      run: 'printf ''%s'' ''${{ secrets.GOOGLE_STT_CREDENTIALS_JSON }}'' > ${{ github.workspace }}/tests/google.json
+
+        '
+    - name: Run STT tests
+      env:
+        LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+        LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+        DEEPGRAM_API_KEY: ${{ secrets.DEEPGRAM_API_KEY }}
+        ASSEMBLYAI_API_KEY: ${{ secrets.ASSEMBLYAI_API_KEY }}
+        SPEECHMATICS_API_KEY: ${{ secrets.SPEECHMATICS_API_KEY }}
+        ELEVEN_API_KEY: ${{ secrets.ELEVEN_API_KEY }}
+        FIREWORKS_API_KEY: ${{ secrets.FIREWORKSAI_API_KEY }}
+        GLADIA_API_KEY: ${{ secrets.GLADIA_API_KEY }}
+        FAL_KEY: ${{ secrets.FAL_KEY }}
+        MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+        NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        CARTESIA_API_KEY: ${{ secrets.CARTESIA_API_KEY }}
+        GRADIUM_API_KEY: ${{ secrets.GRADIUM_API_KEY }}
+        SONIOX_API_KEY: ${{ secrets.SONIOX_API_KEY }}
+        GOOGLE_APPLICATION_CREDENTIALS: ${{ github.workspace }}/tests/google.json
+        AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
+        AZURE_SPEECH_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
+        AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
+      run: 'uv run pytest -n 3 -v --stt --tb=long --junitxml=test-results.xml 2>&1 | tee test-output.txt || true
+
+        '
+    - name: Cleanup Google credentials
+      if: always()
+      shell: bash
+      run: 'rm -f ${{ github.workspace }}/tests/google.json
+
+        '
+    - name: Generate test summary
+      if: always()
+      id: test-summary
+      run: 'python3 scripts/generate_test_summary.py test-results.xml -o test-summary.md
+
+        '
+    - name: Post results to PR
+      if: always() && (github.event_name == 'pull_request' || github.event.inputs.pr_number != '')
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+      with:
+        script: "const fs = require('fs');\nconst summary = fs.readFileSync('test-summary.md', 'utf8');\n\nlet prNumber;\n\
+          if ('${{ github.event_name }}' === 'pull_request') {\n  prNumber = ${{ github.event.pull_request.number || 0 }};\n\
+          } else if ('${{ github.event.inputs.pr_number }}') {\n  prNumber = parseInt('${{ github.event.inputs.pr_number }}');\n\
+          } else {\n  prNumber = null;\n}\n\nif (!prNumber || isNaN(prNumber)) {\n  console.log('No valid PR number, skipping\
+          \ comment');\n  return;\n}\n\nconst body = `${summary}\\n\\n---\\n*Triggered by workflow run [#${{ github.run_number\
+          \ }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})*`;\n\nconst { data: comments\
+          \ } = await github.rest.issues.listComments({\n  owner: context.repo.owner,\n  repo: context.repo.repo,\n  issue_number:\
+          \ prNumber,\n});\n\nconst botComment = comments.find(comment => \n  comment.user.type === 'Bot' && \n  comment.body.includes('##\
+          \ STT Test Results')\n);\n\nif (botComment) {\n  await github.rest.issues.updateComment({\n    owner: context.repo.owner,\n\
+          \    repo: context.repo.repo,\n    comment_id: botComment.id,\n    body: body\n  });\n  console.log('Updated existing\
+          \ comment');\n} else {\n  await github.rest.issues.createComment({\n    owner: context.repo.owner,\n    repo: context.repo.repo,\n\
+          \    issue_number: prNumber,\n    body: body\n  });\n  console.log('Created new comment');\n}\n"
+    - name: Add to job summary
+      if: always()
+      run: 'cat test-summary.md >> $GITHUB_STEP_SUMMARY
+
+        '
+    defaults:
+      run:
+        working-directory: agents

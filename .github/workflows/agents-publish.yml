@@ -1,0 +1,275 @@
+name: agents / Publish to PyPI
+'on':
+  workflow_dispatch:
+    inputs:
+      version:
+        description: What to publish
+        type: choice
+        required: true
+        options:
+        - "patch       (1.5.1 \u2192 1.5.2)"
+        - "minor       (1.5.1 \u2192 1.6.0)"
+        - "major       (1.5.1 \u2192 2.0.0)"
+        - "patch-rc    (1.5.1 \u2192 1.5.2.rc1)"
+        - "minor-rc    (1.5.1 \u2192 1.6.0.rc1)"
+        - "major-rc    (1.5.1 \u2192 2.0.0.rc1)"
+        - "next-rc     (.rc1 \u2192 .rc2)"
+        - "promote     (1.6.0.rc2 \u2192 1.6.0)"
+        - republish   (retry failed publish, no version bump)
+      branch:
+        description: 'Branch to publish from (default: main)'
+        type: string
+        required: false
+        default: main
+      release_notes:
+        description: Draft release notes in the release PR and create a GitHub release on merge
+        type: boolean
+        required: false
+        default: true
+  pull_request:
+    types:
+    - closed
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+  actions: write
+jobs:
+  bump:
+    name: Create release PR
+    if: 'github.repository == ''livekit/agents'' && (github.event_name == ''workflow_dispatch''
+
+      && !startsWith(inputs.version, ''republish''))'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      with:
+        ref: ${{ inputs.branch }}
+        fetch-depth: 0
+    - name: Guard non-main branches
+      env:
+        VERSION: ${{ inputs.version }}
+        BRANCH: ${{ inputs.branch }}
+      run: "key=$(echo \"$VERSION\" | awk '{print $1}')\nif [ \"$BRANCH\" != \"main\" ]; then\n  case \"$key\" in\n    *-rc|next-rc)\
+        \ ;; # allowed\n    *) echo \"::error::Only RC releases are allowed from non-main branches (got '$key' on '$BRANCH')\"\
+        ; exit 1 ;;\n  esac\nfi\n"
+    - name: Set up Python
+      uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+      with:
+        python-version: '3.10'
+    - name: Install dependencies
+      run: pip install click openai packaging pyyaml colorama
+    - name: Bump versions
+      env:
+        VERSION: ${{ inputs.version }}
+      run: "key=$(echo \"$VERSION\" | awk '{print $1}')\n\ncase \"$key\" in\n  patch|minor|major)\n    python .github/update_versions.py\
+        \ --bump-type \"$key\"\n    ;;\n  patch-rc|minor-rc|major-rc)\n    bump=\"${key%-rc}\"\n    python .github/update_versions.py\
+        \ --bump-type \"$bump\"\n    python .github/update_versions.py --pre rc\n    ;;\n  next-rc)\n    python .github/update_versions.py\
+        \ --pre rc\n    ;;\n  promote)\n    python .github/update_versions.py --bump-type release\n    ;;\nesac\n"
+    - name: Read new version
+      id: version
+      run: 'version=$(grep -m1 ''__version__'' livekit-agents/livekit/agents/version.py | sed ''s/.*"\(.*\)".*/\1/'')
+
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+        echo "New version: $version"
+
+        '
+    - name: Draft release notes
+      if: inputs.release_notes
+      continue-on-error: true
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        VERSION: ${{ steps.version.outputs.version }}
+      run: "previous=$(git describe --tags --abbrev=0 --match 'livekit-agents@*')\npython .github/release_notes.py \\\n  --tag\
+        \ \"livekit-agents@${VERSION}\" \\\n  --target \"$(git rev-parse HEAD)\" \\\n  --previous-tag \"$previous\" \\\n \
+        \ --repo \"$GITHUB_REPOSITORY\" > \"$RUNNER_TEMP/release_notes.md\"\n"
+    - name: Close existing release PRs
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: "gh pr list --state open --json number,headRefName \\\n  --jq '.[] | select(.headRefName | startswith(\"release/v\"\
+        )) | .number' | while read -r pr; do\n  echo \"Superseding release PR #$pr\"\n  gh pr comment \"$pr\" --body \"Superseded\
+        \ by a new release.\"\n  gh pr close \"$pr\" --delete-branch || true\ndone\n"
+    - name: Create release PR
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        VERSION: ${{ steps.version.outputs.version }}
+        BASE_BRANCH: ${{ inputs.branch }}
+        RELEASE_NOTES: ${{ inputs.release_notes }}
+      run: "branch=\"release/v${VERSION}\"\n\ngit config user.name \"github-actions[bot]\"\ngit config user.email \"github-actions[bot]@users.noreply.github.com\"\
+        \ngit checkout -b \"$branch\"\ngit add -A\ngit commit -m \"v${VERSION}\"\ngit push --force origin \"$branch\"\n\n\
+        {\n  echo \"Merging this PR will publish all packages as **${VERSION}** to PyPI.\"\n  if [ \"$RELEASE_NOTES\" = \"\
+        true\" ]; then\n    echo\n    if [ -s \"$RUNNER_TEMP/release_notes.md\" ]; then\n      echo \"On merge, the notes\
+        \ between the markers become the GitHub release, above GitHub's list of merged PRs. They cover the PRs merged up to\
+        \ $(git rev-parse --short HEAD^); dispatch the release again to redraft them. Edit them here, or delete the whole\
+        \ block to skip the GitHub release.\"\n    else\n      echo \"Drafting the release notes failed, see the publish workflow\
+        \ logs. Write the notes between the markers, or the GitHub release is skipped.\"\n    fi\n    echo\n    echo \"<!--\
+        \ release-notes:start -->\"\n    cat \"$RUNNER_TEMP/release_notes.md\" 2>/dev/null || true\n    echo \"<!-- release-notes:end\
+        \ -->\"\n    if [ -s \"$RUNNER_TEMP/release_notes.md\" ]; then\n      # four backticks, so the python blocks in the\
+        \ notes cannot close the fence\n      printf '\\n<details>\\n<summary>Markdown of the first draft, to copy</summary>\\\
+        n\\n````markdown\\n'\n      cat \"$RUNNER_TEMP/release_notes.md\"\n      printf '````\\n</details>\\n'\n    fi\n \
+        \ fi\n} > \"$RUNNER_TEMP/pr_body.md\"\n\ngh pr create \\\n  --base \"$BASE_BRANCH\" \\\n  --head \"$branch\" \\\n\
+        \  --title \"livekit-agents@${VERSION}\" \\\n  --body-file \"$RUNNER_TEMP/pr_body.md\"\n"
+    defaults:
+      run:
+        working-directory: agents
+  discover:
+    name: Discover packages
+    if: "github.repository == 'livekit/agents' && ((github.event_name == 'pull_request'\n  && github.event.pull_request.merged\
+      \ == true\n  && startsWith(github.event.pull_request.head.ref, 'release/v'))\n|| (github.event_name == 'workflow_dispatch'\n\
+      \  && startsWith(inputs.version, 'republish')))"
+    runs-on: ubuntu-latest
+    outputs:
+      packages: ${{ steps.list.outputs.packages }}
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      with:
+        ref: ${{ inputs.branch || github.event.pull_request.merge_commit_sha }}
+    - name: List publishable packages
+      id: list
+      run: "packages=()\n\npackages+=(\"livekit-agents\")\n\nfor dir in livekit-plugins/livekit-plugins-*; do\n  if [ ! -d\
+        \ \"$dir\" ]; then continue; fi\n\n  name=\"\"\n  if [ -f \"$dir/pyproject.toml\" ]; then\n    name=$(grep -m1 '^name\\\
+        s*=\\s*\"' \"$dir/pyproject.toml\" | sed 's/.*\"\\(.*\\)\".*/\\1/')\n  fi\n  if [ -z \"$name\" ] && [ -f \"$dir/setup.py\"\
+        \ ]; then\n    name=$(grep -m1 'name\\s*=\\s*\"' \"$dir/setup.py\" | sed 's/.*\"\\(.*\\)\".*/\\1/')\n  fi\n  if [\
+        \ -z \"$name\" ]; then\n    name=$(basename \"$dir\")\n  fi\n\n  packages+=(\"$name\")\ndone\n\njson=$(printf '%s\\\
+        n' \"${packages[@]}\" | jq -R . | jq -sc .)\necho \"packages=$json\" >> \"$GITHUB_OUTPUT\"\necho \"Will publish: $json\"\
+        \n"
+    defaults:
+      run:
+        working-directory: agents
+  tag:
+    name: Tag release
+    needs: discover
+    if: 'github.repository == ''livekit/agents'' && (github.event_name == ''pull_request''
+
+      && github.event.pull_request.merged == true)'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      with:
+        ref: ${{ github.event.pull_request.merge_commit_sha }}
+    - name: Create git tag
+      env:
+        HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      run: "# HEAD_REF is release/v1.5.2 \u2192 extract 1.5.2\nversion=\"${HEAD_REF#release/v}\"\ntag=\"livekit-agents@${version}\"\
+        \ngit config user.name \"github-actions[bot]\"\ngit config user.email \"github-actions[bot]@users.noreply.github.com\"\
+        \ngit tag \"$tag\"\ngit push origin \"$tag\"\n"
+    defaults:
+      run:
+        working-directory: agents
+  build:
+    name: Build ${{ matrix.package }}
+    needs: discover
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJson(needs.discover.outputs.packages) }}
+    uses: ./.github/workflows/agents-build.yml
+    with:
+      package: ${{ matrix.package }}
+      artifact_name: dist-${{ matrix.package }}
+    if: github.repository == 'livekit/agents' && (true)
+  publish:
+    name: Publish ${{ matrix.package }}
+    needs:
+    - discover
+    - build
+    if: github.repository == 'livekit/agents' && (always() && needs.discover.result == 'success')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        package: ${{ fromJson(needs.discover.outputs.packages) }}
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+    - name: Download build artifact
+      uses: actions/download-artifact@v4
+      with:
+        name: dist-${{ matrix.package }}
+        path: agents/dist/
+    - name: List distributions
+      run: ls -la dist/
+    - name: Publish to PyPI
+      uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33
+    defaults:
+      run:
+        working-directory: agents
+  release:
+    name: Create GitHub release
+    needs:
+    - tag
+    - publish
+    if: github.repository == 'livekit/agents' && (always() && needs.tag.result == 'success' && needs.publish.result != 'cancelled')
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+      with:
+        ref: ${{ github.event.pull_request.merge_commit_sha }}
+        fetch-depth: 0
+    - name: Create release from the release PR's notes
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        PR_BODY: ${{ github.event.pull_request.body }}
+      run: "notes=$(tr -d '\\r' <<< \"$PR_BODY\" \\\n  | awk '/<!-- release-notes:end -->/ {f=0} f; /<!-- release-notes:start\
+        \ -->/ {f=1}')\nif [ -z \"${notes//[[:space:]]/}\" ]; then\n  echo \"The release PR has no release notes, skipping\
+        \ the GitHub release\"\n  exit 0\nfi\n\nversion=\"${HEAD_REF#release/v}\"\ntag=\"livekit-agents@${version}\"\n# HEAD\
+        \ carries the new tag, so the previous release is the nearest tag before it\nprevious=$(git describe --tags --abbrev=0\
+        \ --match 'livekit-agents@*' HEAD^)\nflags=()\nif [[ \"$version\" =~ (a|b|rc|dev)[0-9]+$ ]]; then\n  flags+=(--prerelease\
+        \ --latest=false)\nfi\n\ngh release create \"$tag\" \"${flags[@]}\" \\\n  --verify-tag \\\n  --title \"$tag\" \\\n\
+        \  --notes \"$notes\" \\\n  --generate-notes \\\n  --notes-start-tag \"$previous\"\n"
+    defaults:
+      run:
+        working-directory: agents
+  docs:
+    name: Publish docs
+    needs:
+    - publish
+    if: github.repository == 'livekit/agents' && (always() && needs.publish.result == 'success')
+    uses: ./.github/workflows/agents-publish-docs.yml
+    secrets: inherit
+  deploy-examples:
+    name: Deploy examples
+    needs:
+    - publish
+    if: github.repository == 'livekit/agents' && (always() && needs.publish.result == 'success')
+    uses: ./.github/workflows/agents-deploy-examples.yml
+    with:
+      ref: ${{ inputs.branch || github.event.pull_request.merge_commit_sha }}
+    secrets: inherit
+  dispatch-downstream-bumps:
+    name: Bump livekit-agents in downstream repos
+    needs:
+    - publish
+    if: 'github.repository == ''livekit/agents'' && (always()
+
+      && needs.publish.result == ''success''
+
+      && github.event_name == ''pull_request''
+
+      && github.event.pull_request.merged == true)'
+    runs-on: ubuntu-latest
+    steps:
+    - name: Resolve stable version from head ref
+      id: version
+      env:
+        HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      run: "version=\"${HEAD_REF#release/v}\"\nif ! echo \"$version\" | grep -qE '^[0-9]+\\.[0-9]+\\.[0-9]+$'; then\n  echo\
+        \ \"::notice::Head ref '$HEAD_REF' is not a stable release \u2014 skipping downstream bump.\"\n  exit 0\nfi\necho\
+        \ \"version=$version\" >> \"$GITHUB_OUTPUT\"\n"
+    - name: Dispatch to internal-actions
+      if: steps.version.outputs.version != ''
+      env:
+        GH_TOKEN: ${{ secrets.SYNC_DISPATCH_TOKEN }}
+        TARGET_REPO: ${{ vars.TARGET_REPO }}
+        VERSION: ${{ steps.version.outputs.version }}
+      run: "gh api -X POST \"repos/${TARGET_REPO}/dispatches\" \\\n  -f event_type=\"livekit-agents-published\" \\\n  -f client_payload[version]=\"\
+        $VERSION\" \\\n  -f client_payload[source_repo]=\"${{ github.repository }}\" \\\n  -f client_payload[source_sha]=\"\
+        ${{ github.event.pull_request.merge_commit_sha }}\"\n"
+    defaults:
+      run:
+        working-directory: agents
