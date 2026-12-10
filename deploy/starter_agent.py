@@ -5,18 +5,21 @@ import os
 from livekit.agents import Agent, AgentServer, AgentSession, JobContext, cli
 from livekit.plugins import openai, silero
 
+if __package__:
+    from .post_call import Config, PostCallHooks
+else:
+    from post_call import Config, PostCallHooks
+
 server = AgentServer(
     port=8091, num_idle_processes=1, prometheus_port=None, http_proxy=None
 )
 
 
-def models():
-    """Resolve models explicitly, avoiding the hosted inference gateway."""
+def language_model():
+    """Create the configured local or BYOK language model."""
     local_key = os.getenv("LOCAL_API_KEY", "local-dev-no-auth")
     key = os.getenv("OPENAI_API_KEY") or local_key
     llm_provider = os.getenv("LLM_PROVIDER", "openai")
-    stt_provider = os.getenv("STT_PROVIDER", "openai")
-    tts_provider = os.getenv("TTS_PROVIDER", "openai")
     if llm_provider == "google":
         from livekit.plugins import google
 
@@ -29,6 +32,16 @@ def models():
         )
     else:
         raise ValueError(f"Unsupported LLM_PROVIDER {llm_provider!r}")
+    return llm
+
+
+def models():
+    """Resolve models explicitly, avoiding the hosted inference gateway."""
+    llm = language_model()
+    local_key = os.getenv("LOCAL_API_KEY", "local-dev-no-auth")
+    key = os.getenv("OPENAI_API_KEY") or local_key
+    stt_provider = os.getenv("STT_PROVIDER", "openai")
+    tts_provider = os.getenv("TTS_PROVIDER", "openai")
     if stt_provider == "deepgram":
         from livekit.plugins import deepgram
 
@@ -60,7 +73,26 @@ def models():
     return llm, stt, tts
 
 
-@server.rtc_session()
+post_call_config = Config.from_env()
+post_call_hooks = (
+    PostCallHooks(post_call_config, language_model) if post_call_config else None
+)
+
+
+@server.on("worker_started")
+def start_post_call_delivery():
+    """Deliver persisted post-call events from the main worker process."""
+    if post_call_hooks is not None:
+        post_call_hooks.start()
+
+
+async def on_session_end(ctx: JobContext):
+    """Persist the final report while the SDK still owns the completed job context."""
+    if post_call_hooks is not None:
+        await post_call_hooks.capture(ctx)
+
+
+@server.rtc_session(on_session_end=on_session_end)
 async def entrypoint(ctx: JobContext):
     llm, stt, tts = models()
     session = AgentSession(llm=llm, stt=stt, tts=tts, vad=silero.VAD.load())

@@ -30,3 +30,5 @@
 **/*.onnx
 !agents/livekit-plugins/livekit-plugins-silero/livekit/plugins/silero/resources/silero_vad.onnx
 **/.DS_Store
+/data/
+/.secrets/
