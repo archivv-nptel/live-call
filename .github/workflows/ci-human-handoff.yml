@@ -1,0 +1,37 @@
+name: Human handoff verification
+on:
+  pull_request:
+    paths:
+      - 'deploy/**'
+      - '.env.example'
+      - '.github/workflows/ci-human-handoff.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/**'
+      - '.env.example'
+      - '.github/workflows/ci-human-handoff.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  handoff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+      - name: Install the local framework and lint tool
+        run: uv pip install --system -e ./agents/livekit-agents ruff==0.15.22
+      - name: Lint and format
+        run: |
+          ruff check deploy
+          ruff format --check deploy
+      - name: Test human handoff
+        run: python -m unittest discover -s deploy -p 'test_handoff.py' -v
+      - name: Validate standalone configuration
+        run: docker compose -f docker-compose.local.yml config --quiet

@@ -16,6 +16,7 @@ RUN pip install --no-cache-dir ./agents/livekit-agents \
     ./agents/livekit-plugins/livekit-plugins-deepgram \
     ./agents/livekit-plugins/livekit-plugins-elevenlabs
 COPY --chmod=644 deploy/starter_agent.py /app/starter_agent.py
+COPY --chmod=644 deploy/handoff.py /app/handoff.py
 RUN useradd --create-home agent
 USER agent
 CMD ["python", "starter_agent.py", "start"]

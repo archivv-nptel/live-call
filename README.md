@@ -67,6 +67,20 @@ Use the LiveKit CLI or server SDK with your self-hosted signaling URL and matchi
 
 With `use_external_ip: false`, the local configuration advertises container-network addresses. SIP clients and WebRTC peers on the same reachable Docker network can use those addresses. For host/LAN clients, configure reachable advertised addresses, including SIP `nat_1_to_1_ip` and `media_nat_1_to_1_ip`, and the SFU RTC node address as appropriate for your network. On a public VPS, set `use_external_ip: true` in the SIP and SFU RTC configs and permit the published media ports. Public SIP/PSTN routing also requires carrier trunk and dispatch provisioning. Docker Desktop and Cloud TCP previews have platform-specific UDP reachability limits.
 
+## Human handoff (F5)
+
+Set `HUMAN_TRANSFER_TO` in your private `.env` to an E.164 staff number such as `+15551234567`, `tel:+15551234567`, or a SIP address such as `sip:staff@your-pbx.example`. Set `HUMAN_TRANSFER_RINGING_SECONDS` to the ringing window in seconds, from 1 to 120, with a default of 30. Apply the configuration with `docker compose -f docker-compose.local.yml up -d --build agent`.
+
+The starter agent exposes `transfer_to_human` when a destination is configured. Use a model that supports tool calling. The assistant offers handoff when the caller requests a person, needs escalation, or agrees to staff follow-up for a qualified lead. An explicit request to speak to staff counts as agreement. The tool waits for its announcement to finish, then sends `TransferSIPParticipant` through the job's self-hosted LiveKit API. It selects the session's linked SIP participant and uses the configured destination. Callers and model-generated arguments cannot choose another phone number.
+
+The SIP provider must support REFER transfers and final NOTIFY outcomes. The bridge plays a dial tone while staff are being connected. On a confirmed successful transfer, the assistant shuts down its original session. If staff are unavailable, the assistant continues helping and can retry on the caller's request. A timeout, interrupted request, or uncertain result blocks further transfer attempts for that call to avoid duplicate handoffs. A blank destination leaves the tool disabled. Browser and console sessions receive a message explaining that the tool requires a SIP phone caller.
+
+For a carrier smoke test, configure a staff destination and a REFER-capable trunk, start a phone call to the agent, and ask to speak to a person. Confirm that the announcement finishes, staff are dialed, and the caller reaches staff after answer. Repeat with a busy or unavailable staff endpoint and confirm that the AI conversation continues. These checks require your carrier and model endpoints. The keyless tests use the real LiveKit SDK against a local HTTP endpoint, checking the signed room/SIP grants, protobuf request, confirmed and failed outcomes, retries, cancellations, and concurrent tool calls.
+
+```sh
+../live-call-venv/bin/python -m unittest discover -s deploy -p 'test_handoff.py' -v
+```
+
 ## Development and verification
 
 Use an external virtual environment and explicit local packages for the keyless smoke workflow. `uv pip` resolves the remaining dependencies through PyPI.
