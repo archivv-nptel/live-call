@@ -67,6 +67,12 @@ Use the LiveKit CLI or server SDK with your self-hosted signaling URL and matchi
 
 With `use_external_ip: false`, the local configuration advertises container-network addresses. SIP clients and WebRTC peers on the same reachable Docker network can use those addresses. For host/LAN clients, configure reachable advertised addresses, including SIP `nat_1_to_1_ip` and `media_nat_1_to_1_ip`, and the SFU RTC node address as appropriate for your network. On a public VPS, set `use_external_ip: true` in the SIP and SFU RTC configs and permit the published media ports. Public SIP/PSTN routing also requires carrier trunk and dispatch provisioning. Docker Desktop and Cloud TCP previews have platform-specific UDP reachability limits.
 
+## Business knowledge base
+
+The optional local knowledge base gives the voice agent a search tool for business facts from uploaded PDFs, FAQ JSON, Markdown/text files, and public website pages. SQLite FTS5 indexes the content locally with source/page citations. No embedding API or vector service is required. Retrieval is disabled by default. The agent is instructed to search before answering business questions, use relevant passages, and acknowledge missing information.
+
+See [knowledge upload and retrieval setup](deploy/knowledge-base.md) for the admin CLI, supported formats, persistent storage, and verification commands.
+
 ## Development and verification
 
 Use an external virtual environment and explicit local packages for the keyless smoke workflow. `uv pip` resolves the remaining dependencies through PyPI.

@@ -5,6 +5,11 @@ import os
 from livekit.agents import Agent, AgentServer, AgentSession, JobContext, cli
 from livekit.plugins import openai, silero
 
+if __package__:
+    from .knowledge_tool import KNOWLEDGE_INSTRUCTIONS, knowledge_tools
+else:
+    from knowledge_tool import KNOWLEDGE_INSTRUCTIONS, knowledge_tools
+
 server = AgentServer(
     port=8091, num_idle_processes=1, prometheus_port=None, http_proxy=None
 )
@@ -60,15 +65,22 @@ def models():
     return llm, stt, tts
 
 
+def build_agent():
+    """Attach business knowledge retrieval when explicitly enabled."""
+    tools = knowledge_tools()
+    instructions = "You are the Live Call assistant. Give concise spoken responses."
+    if tools:
+        instructions += "\n\n" + KNOWLEDGE_INSTRUCTIONS
+    return Agent(instructions=instructions, tools=tools)
+
+
 @server.rtc_session()
 async def entrypoint(ctx: JobContext):
     llm, stt, tts = models()
     session = AgentSession(llm=llm, stt=stt, tts=tts, vad=silero.VAD.load())
     await session.start(
         room=ctx.room,
-        agent=Agent(
-            instructions="You are the Live Call assistant. Give concise spoken responses."
-        ),
+        agent=build_agent(),
     )
     await session.generate_reply(
         instructions="Greet the caller and ask how you can help."
