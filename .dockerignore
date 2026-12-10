@@ -9,3 +9,5 @@
 **/vendor
 /sip/livekit-sip
 /livekit-sip
+data
+.secrets

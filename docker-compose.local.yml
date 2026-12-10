@@ -41,6 +41,8 @@ services:
     restart: unless-stopped
   agent:
     image: live-call-agent:local
+    volumes:
+      - post-call-data:/app/data
     build:
       context: .
       dockerfile: deploy/Dockerfile.agent
@@ -66,3 +68,6 @@ services:
       start_period: 40s
       retries: 12
     restart: unless-stopped
+
+volumes:
+  post-call-data:

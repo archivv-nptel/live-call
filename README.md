@@ -67,6 +67,12 @@ Use the LiveKit CLI or server SDK with your self-hosted signaling URL and matchi
 
 With `use_external_ip: false`, the local configuration advertises container-network addresses. SIP clients and WebRTC peers on the same reachable Docker network can use those addresses. For host/LAN clients, configure reachable advertised addresses, including SIP `nat_1_to_1_ip` and `media_nat_1_to_1_ip`, and the SFU RTC node address as appropriate for your network. On a public VPS, set `use_external_ip: true` in the SIP and SFU RTC configs and permit the published media ports. Public SIP/PSTN routing also requires carrier trunk and dispatch provisioning. Docker Desktop and Cloud TCP previews have platform-specific UDP reachability limits.
 
+## Post-call integrations
+
+The starter worker can send signed `call.completed` JSON events to Zapier, n8n, or another HTTP receiver, and sync directly to HubSpot contacts/notes and Google Sheets. Events include the conversation transcript, summary, sentiment, lead fields, and an optional recording URL supplied through room metadata. All destinations are disabled by default. A persistent SQLite outbox in the agent's `post-call-data` volume provides independent retries for each destination without adding a service.
+
+See [post-call setup and delivery contract](deploy/post-call.md) for environment variables, signature verification, CRM credentials, spreadsheet setup, event schema, and retry operations.
+
 ## Development and verification
 
 Use an external virtual environment and explicit local packages for the keyless smoke workflow. `uv pip` resolves the remaining dependencies through PyPI.

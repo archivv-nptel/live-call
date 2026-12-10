@@ -14,8 +14,9 @@ RUN pip install --no-cache-dir ./agents/livekit-agents \
     ./agents/livekit-plugins/livekit-plugins-openai \
     ./agents/livekit-plugins/livekit-plugins-google \
     ./agents/livekit-plugins/livekit-plugins-deepgram \
-    ./agents/livekit-plugins/livekit-plugins-elevenlabs
+    ./agents/livekit-plugins/livekit-plugins-elevenlabs 'google-auth[requests]>=2,<3'
 COPY --chmod=644 deploy/starter_agent.py /app/starter_agent.py
-RUN useradd --create-home agent
+COPY --chmod=644 deploy/post_call.py deploy/post_call_sync.py /app/
+RUN useradd --create-home agent && install -d -o agent -g agent /app/data
 USER agent
 CMD ["python", "starter_agent.py", "start"]
