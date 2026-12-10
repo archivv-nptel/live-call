@@ -1,0 +1,14 @@
+[
+  {
+    "question": "When is the example clinic open?",
+    "answer": "The example clinic is open Monday through Friday, 9am to 5pm. It is closed on public holidays."
+  },
+  {
+    "question": "What is the example refund policy?",
+    "answer": "Unused products may be returned within 14 days with a receipt. Services already provided are not refundable."
+  },
+  {
+    "question": "How much is an example consultation?",
+    "answer": "A standard consultation costs 50 dollars. Ask the clinic to confirm any other service price."
+  }
+]

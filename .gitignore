@@ -17,6 +17,7 @@
 **/coverage*.out
 **/*.test
 # Local configuration and credentials
+/data/
 .env
 .env.*
 !.env.example

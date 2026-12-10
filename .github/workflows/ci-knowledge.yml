@@ -1,0 +1,49 @@
+name: Business knowledge base
+on:
+  pull_request:
+    paths:
+      - 'deploy/**'
+      - 'agents/livekit-agents/**'
+      - 'agents/livekit-plugins/livekit-plugins-openai/**'
+      - 'agents/livekit-plugins/livekit-plugins-silero/**'
+      - 'docker-compose.local.yml'
+      - '.github/workflows/ci-knowledge.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/**'
+      - 'agents/livekit-agents/**'
+      - 'agents/livekit-plugins/livekit-plugins-openai/**'
+      - 'agents/livekit-plugins/livekit-plugins-silero/**'
+      - 'docker-compose.local.yml'
+      - '.github/workflows/ci-knowledge.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+      - name: Install local packages and verification tools
+        run: |
+          uv pip install --system -e ./agents/livekit-agents \
+            ./agents/livekit-plugins/livekit-plugins-openai \
+            ./agents/livekit-plugins/livekit-plugins-silero \
+            'pypdf>=6,<7' pyyaml ruff==0.15.22
+      - name: Check deploy Python style
+        run: |
+          ruff check deploy
+          ruff format --check deploy
+      - name: Run keyless knowledge base tests
+        run: python -m unittest discover -s deploy -p test_knowledge.py -v
+      - name: Verify repository and standalone configuration
+        run: |
+          python deploy/verify_tree.py
+          docker compose -f docker-compose.local.yml config --quiet
