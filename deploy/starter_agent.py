@@ -2,8 +2,13 @@
 
 import os
 
-from livekit.agents import Agent, AgentServer, AgentSession, JobContext, cli
+from livekit.agents import AgentServer, AgentSession, JobContext, cli
 from livekit.plugins import openai, silero
+
+if __package__:
+    from .handoff import create_agent
+else:
+    from handoff import create_agent
 
 server = AgentServer(
     port=8091, num_idle_processes=1, prometheus_port=None, http_proxy=None
@@ -66,9 +71,7 @@ async def entrypoint(ctx: JobContext):
     session = AgentSession(llm=llm, stt=stt, tts=tts, vad=silero.VAD.load())
     await session.start(
         room=ctx.room,
-        agent=Agent(
-            instructions="You are the Live Call assistant. Give concise spoken responses."
-        ),
+        agent=create_agent(ctx),
     )
     await session.generate_reply(
         instructions="Greet the caller and ask how you can help."
