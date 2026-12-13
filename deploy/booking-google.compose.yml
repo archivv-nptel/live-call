@@ -1,0 +1,7 @@
+# Optional Google ADC file mount for appointment booking.
+services:
+  agent:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/booking-google.json
+    volumes:
+      - ${BOOKING_GOOGLE_CREDENTIALS_HOST:?Set a Google credential file path outside the checkout}:/run/secrets/booking-google.json:ro

@@ -1,0 +1,43 @@
+name: Appointment booking
+on:
+  pull_request:
+    paths:
+      - 'deploy/**'
+      - 'docker-compose.local.yml'
+      - '.env.example'
+      - '.github/workflows/ci-appointments.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/**'
+      - 'docker-compose.local.yml'
+      - '.env.example'
+      - '.github/workflows/ci-appointments.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  appointments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: astral-sh/setup-uv@v6
+      - name: Check deployment code
+        run: |
+          uvx ruff@0.15.22 check deploy
+          uvx ruff@0.15.22 format --check deploy
+      - name: Validate default and calendar Compose configurations
+        env:
+          BOOKING_GOOGLE_CREDENTIALS_HOST: ${{ github.workspace }}/.env.example
+        run: |
+          docker compose -f docker-compose.local.yml config --quiet
+          docker compose -f docker-compose.local.yml -f deploy/booking-google.compose.yml config --quiet
+      - name: Build standalone agent
+        run: docker build -f deploy/Dockerfile.agent -t live-call-agent:appointments .
+      - name: Run booking tests with local providers
+        run: docker run --rm --network none -i live-call-agent:appointments python - -v < deploy/test_appointments.py
