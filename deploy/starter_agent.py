@@ -1,9 +1,18 @@
 """Live Call voice worker with explicit provider plugins and local defaults."""
 
 import os
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from livekit.agents import Agent, AgentServer, AgentSession, JobContext, cli
 from livekit.plugins import openai, silero
+
+if __package__:
+    from .appointments import BookingWorker, Config
+    from .appointment_tools import BOOKING_INSTRUCTIONS, appointment_tools
+else:
+    from appointments import BookingWorker, Config
+    from appointment_tools import BOOKING_INSTRUCTIONS, appointment_tools
 
 server = AgentServer(
     port=8091, num_idle_processes=1, prometheus_port=None, http_proxy=None
@@ -60,15 +69,38 @@ def models():
     return llm, stt, tts
 
 
+booking_config = Config.from_env()
+booking_worker = BookingWorker(booking_config) if booking_config else None
+
+
+@server.on("worker_started")
+def start_appointment_worker():
+    """Recover approved bookings and send queued confirmations from the main worker."""
+    if booking_worker:
+        booking_worker.start()
+
+
+def build_agent(call_id):
+    tools = appointment_tools(booking_config, call_id)
+    instructions = "You are the Live Call assistant. Give concise spoken responses."
+    if tools:
+        today = datetime.now(ZoneInfo(booking_config.timezone)).date()
+        instructions += (
+            f"\nBusiness timezone: {booking_config.timezone}. Today's business date: {today}. "
+            f"Confirmation channel: {booking_config.channel}. "
+            "If the channel is none, do not offer text confirmations.\n"
+            + BOOKING_INSTRUCTIONS
+        )
+    return Agent(instructions=instructions, tools=tools)
+
+
 @server.rtc_session()
 async def entrypoint(ctx: JobContext):
     llm, stt, tts = models()
     session = AgentSession(llm=llm, stt=stt, tts=tts, vad=silero.VAD.load())
     await session.start(
         room=ctx.room,
-        agent=Agent(
-            instructions="You are the Live Call assistant. Give concise spoken responses."
-        ),
+        agent=build_agent(ctx.job.id),
     )
     await session.generate_reply(
         instructions="Greet the caller and ask how you can help."

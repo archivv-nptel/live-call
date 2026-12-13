@@ -67,6 +67,12 @@ Use the LiveKit CLI or server SDK with your self-hosted signaling URL and matchi
 
 With `use_external_ip: false`, the local configuration advertises container-network addresses. SIP clients and WebRTC peers on the same reachable Docker network can use those addresses. For host/LAN clients, configure reachable advertised addresses, including SIP `nat_1_to_1_ip` and `media_nat_1_to_1_ip`, and the SFU RTC node address as appropriate for your network. On a public VPS, set `use_external_ip: true` in the SIP and SFU RTC configs and permit the published media ports. Public SIP/PSTN routing also requires carrier trunk and dispatch provisioning. Docker Desktop and Cloud TCP previews have platform-specific UDP reachability limits.
 
+## Book appointments during calls
+
+The voice agent can check Google Calendar, offer available times in the business timezone, and book a slot after the caller confirms it. Optional Twilio SMS or WhatsApp confirmations require separate caller permission. Both features default to off. They run in the existing agent service and use the `appointment-data` volume for recovery across restarts.
+
+See [appointment setup and recovery](deploy/appointments.md) for Calendar access, opening hours, Twilio settings, and keyless tests.
+
 ## Development and verification
 
 Use an external virtual environment and explicit local packages for the keyless smoke workflow. `uv pip` resolves the remaining dependencies through PyPI.
