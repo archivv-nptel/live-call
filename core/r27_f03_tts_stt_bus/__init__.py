@@ -1,0 +1,56 @@
+"""Public exports for R27-F03 — R02 TTS & R10/Whisper STT Plugin Bus."""
+
+from __future__ import annotations
+
+from core.r27_f03_tts_stt_bus.service import (
+    BASE_PATH,
+    CLOUDEVENT_TYPE,
+    FALLBACK_ERROR_CODE,
+    CyclicDagError,
+    IdempotencyConflictError,
+    InvalidDagError,
+    ManifestTamperError,
+    PluginBusError,
+    PluginBusRepository,
+    PluginBusService,
+    PluginExecutionResult,
+    PluginNotFoundError,
+    PluginPipelineSpec,
+    PluginRecord,
+    UsageLedgerEntry,
+    VersionConflictError,
+    compute_audit_checksum,
+    compute_manifest_seal,
+    compute_payload_hash,
+    create_app,
+    topological_sort_dag,
+    verify_manifest_seal,
+)
+from core.r27_f03_tts_stt_bus.ui import VALID_UI_STATES, render_console_html
+
+__all__ = [
+    "BASE_PATH",
+    "CLOUDEVENT_TYPE",
+    "FALLBACK_ERROR_CODE",
+    "VALID_UI_STATES",
+    "CyclicDagError",
+    "IdempotencyConflictError",
+    "InvalidDagError",
+    "ManifestTamperError",
+    "PluginBusError",
+    "PluginBusRepository",
+    "PluginBusService",
+    "PluginExecutionResult",
+    "PluginNotFoundError",
+    "PluginPipelineSpec",
+    "PluginRecord",
+    "UsageLedgerEntry",
+    "VersionConflictError",
+    "compute_audit_checksum",
+    "compute_manifest_seal",
+    "compute_payload_hash",
+    "create_app",
+    "render_console_html",
+    "topological_sort_dag",
+    "verify_manifest_seal",
+]
