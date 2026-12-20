@@ -1,0 +1,115 @@
+name: Live-Call Verification Gate
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-call-verification-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    name: Live-Call Policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@f4a75cfd619ee5ce8d5b864b0d183aff3c69b55a # v2.13.1
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: "20"
+
+      - name: Run PR evidence policy unit tests
+        run: node --test scripts/ci/verify-pr-evidence.test.mjs
+
+      - name: Validate PR body and diff (non-draft PRs)
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          WORK_DIR=$(mktemp -d)
+          printf '%s\n' "$PR_BODY" > "$WORK_DIR/pr_body.md"
+          git diff "${BASE_SHA}...${HEAD_SHA}" > "$WORK_DIR/pr.diff"
+          node scripts/ci/verify-pr-evidence.mjs \
+            --pr-body "$WORK_DIR/pr_body.md" \
+            --diff "$WORK_DIR/pr.diff"
+
+  verification-gate:
+    name: Live-Call Verification Gate
+    needs: [policy]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Require policy job success
+        if: needs.policy.result != 'success'
+        run: |
+          echo "Policy job did not succeed (result=${{ needs.policy.result }})."
+          exit 1
+
+      - name: Harden Runner
+        uses: step-security/harden-runner@f4a75cfd619ee5ce8d5b864b0d183aff3c69b55a # v2.13.1
+        with:
+          egress-policy: audit
+
+      - name: Checkout repository
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: "20"
+
+      - name: Install locked verification dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install pytest pytest-cov ruff mypy fastapi httpx pydantic pyyaml uvicorn
+
+      - name: Ruff format check
+        run: ruff format --check core tests scripts/ci
+
+      - name: Ruff lint check
+        run: ruff check core tests scripts/ci
+
+      - name: Strict Mypy typecheck
+        run: mypy --strict core scripts/ci/run_pytest_json.py
+
+      - name: Run full core & regression tests with JSON report
+        run: |
+          REPORT_DIR=$(mktemp -d)
+          PYTHONPATH=. python3 scripts/ci/run_pytest_json.py \
+            --json-report "$REPORT_DIR/pytest-report.json" \
+            core tests
+          node scripts/ci/verify-pr-evidence.mjs \
+            --test-report "$REPORT_DIR/pytest-report.json"
