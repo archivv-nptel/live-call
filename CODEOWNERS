@@ -1,0 +1,12 @@
+# Code ownership rules for governance, CI, security, and engineering standards
+# Changes to any protected path require owner review before merging to main.
+
+/.github/workflows/ @archivv-nptel
+/.github/pull_request_template.md @archivv-nptel
+/scripts/ci/ @archivv-nptel
+/ci/ @archivv-nptel
+/docs/engineering/ @archivv-nptel
+/core/auth/ @archivv-nptel
+/AGENTS.md @archivv-nptel
+/CONTRIBUTING.md @archivv-nptel
+/CODEOWNERS @archivv-nptel
